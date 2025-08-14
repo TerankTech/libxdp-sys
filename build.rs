@@ -3,6 +3,13 @@ use std::path;
 use std::process;
 
 fn main() {
+    // Set CFLAGS for ARM64 compatibility
+    if cfg!(target_arch = "aarch64") {
+        // Set position-independent code flags for ARM64
+        env::set_var("CFLAGS", "-fPIC");
+        // Don't set LDFLAGS with -pie as it causes issues with shared libraries
+    }
+    
     let src_dir = path::PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let xdptools_dir = src_dir.join("xdp-tools");
     let libxdp_dir = xdptools_dir.join("lib/libxdp");
@@ -10,6 +17,17 @@ fn main() {
 
     let libbpf_dir = xdptools_dir.join("lib/libbpf/src");
     let bpf_headers_dir = libbpf_dir.join("root/usr/include");
+
+    // Patch the Makefile to work around clang 20 issue
+    let makefile_path = libxdp_dir.join("Makefile");
+    let makefile_content = std::fs::read_to_string(&makefile_path).unwrap();
+    if !makefile_content.contains("-Wno-error=unused-command-line-argument") {
+        let patched_content = makefile_content.replace(
+            "$(QUIET_CLANG)$(CLANG) -S \\",
+            "$(QUIET_CLANG)$(CLANG) -S -Wno-error=unused-command-line-argument \\"
+        );
+        std::fs::write(&makefile_path, patched_content).unwrap();
+    }
 
     let status = process::Command::new("make")
         .arg("libxdp")
