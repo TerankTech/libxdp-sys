@@ -3,12 +3,26 @@ use std::path;
 use std::process;
 
 fn main() {
-    // Set CFLAGS for ARM64 compatibility
-    if cfg!(target_arch = "aarch64") {
-        // Set position-independent code flags for ARM64
-        env::set_var("CFLAGS", "-fPIC");
-        // Don't set LDFLAGS with -pie as it causes issues with shared libraries
-    }
+    // Set position-independent code flags for compatibility
+    // This is required for ARM64 and also for modern x86_64 systems with PIE
+    let existing_cflags = env::var("CFLAGS").unwrap_or_default();
+    let existing_cxxflags = env::var("CXXFLAGS").unwrap_or_default();
+    
+    // Append -fPIC if not already present
+    let cflags = if !existing_cflags.contains("-fPIC") {
+        format!("{} -fPIC", existing_cflags).trim().to_string()
+    } else {
+        existing_cflags
+    };
+    
+    let cxxflags = if !existing_cxxflags.contains("-fPIC") {
+        format!("{} -fPIC", existing_cxxflags).trim().to_string()
+    } else {
+        existing_cxxflags
+    };
+    
+    env::set_var("CFLAGS", &cflags);
+    env::set_var("CXXFLAGS", &cxxflags);
     
     let src_dir = path::PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let xdptools_dir = src_dir.join("xdp-tools");
@@ -31,6 +45,8 @@ fn main() {
 
     let status = process::Command::new("make")
         .arg("libxdp")
+        .env("CFLAGS", &cflags)
+        .env("CXXFLAGS", &cxxflags)
         .current_dir(&xdptools_dir)
         .status()
         .expect("could not execute make");
@@ -38,6 +54,8 @@ fn main() {
     assert!(status.success(), "make libxdp failed");
 
     let status = process::Command::new("make")
+        .env("CFLAGS", &cflags)
+        .env("CXXFLAGS", &cxxflags)
         .current_dir(&libbpf_dir)
         .status()
         .expect("could not execute make");
